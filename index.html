@@ -560,7 +560,7 @@ function supervisorNames(record) {
   return [...new Set(String(record["Науковий керівник"] ?? "").split(/[;\n]+/).map(value => value.trim().replace(/\s+/g," ")).filter(Boolean))];
 }
 function filterValues(record,field) {
-  if (field === "Науковий керівник") { const names = supervisorNames(record); return names.length ? names : ["Не зазначено"]; }
+  if (field === "Науковий керівник") { const names = supervisorNames(record); return names.length ? names.map(formatPersonName) : ["Не зазначено"]; }
   return [String(display(record,field))];
 }
 function supervisorQuery(value) {
@@ -573,8 +573,10 @@ function matchesFilter(record,field,value) {
   }
   return filterValues(record,field).includes(value);
 }
+const formatPersonName = value => String(value).trim().replace(/^\S+/,surname => surname.toLocaleUpperCase("uk"));
 function display(record,field) {
-  if (field === "Науковий керівник") return supervisorNames(record).join("; ") || "Не зазначено";
+  if (field === "Здобувач") return record[field] == null ? "—" : formatPersonName(record[field]);
+  if (field === "Науковий керівник") return supervisorNames(record).map(formatPersonName).join("; ") || "Не зазначено";
   if (field === "Освітня програма") return record["ID ОП"] && record[field]
     ? `${record[field]} · ${record["ID ОП"]}` : "Потребує уточнення";
   if (dateFields.has(field)) return formatDate(record[field]);
@@ -828,7 +830,7 @@ function shortCardRow(record) {
       if (field === "Спеціальність") {
         const names = supervisorNames(record);
         for (const name of names.length ? names : ["Не зазначено"]) {
-          const supervisor = el("p","Науковий керівник – "+name);
+          const supervisor = el("p","Науковий керівник – "+(names.length ? formatPersonName(name) : name));
           supervisor.className = "supervisorLine";
           cell.append(supervisor);
         }
@@ -1463,7 +1465,7 @@ function openCard(selected) {
       }
       const names = supervisorNames(record);
       return (names.length ? names : ["Не зазначено"]).map((name,index) => {
-        const fact = el("div"), description = el("dd",name);
+        const fact = el("div"), description = el("dd",names.length ? formatPersonName(name) : name);
         fact.className = "supervisorFact";
         if (index === 0) {
           appendDoubleSupervision(description,record);
