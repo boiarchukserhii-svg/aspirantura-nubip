@@ -1294,8 +1294,11 @@ function editCardDetails(record) {
   dialog.showModal();
 }
 let selectedProfile = null;
+function diplomaActionLabel(record) {
+  return record?.["Контингент"] === DISMISSED ? "Додати реквізити диплома" : "Видати диплом";
+}
 function canEditDiploma(record) {
-  return !record.diploma && !pendingScheduled(record) && [ACTIVE,LEAVE,COMPLETED].includes(record["Контингент"]);
+  return !record.diploma && !pendingScheduled(record) && [ACTIVE,LEAVE,COMPLETED,DISMISSED].includes(record["Контингент"]);
 }
 function editDiploma(record) {
   if (!canEdit() || !canEditDiploma(record)) return;
@@ -1303,7 +1306,7 @@ function editDiploma(record) {
   const series = $("diplomaSeries"), number = $("diplomaNumber"), date = $("diplomaDate");
   const now = new Date();
   const today = new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,10);
-  $("diplomaTitle").textContent = "Видати диплом";
+  $("diplomaTitle").textContent = diplomaActionLabel(record);
   series.value = record.diploma?.series ?? "";
   number.value = record.diploma?.number ?? "";
   date.value = record.diploma?.date ?? "";
@@ -1738,6 +1741,7 @@ function updateProfileActions() {
   $("profileStatusTools").hidden = $("changeStatus").hidden = !show;
   $("takeWork").hidden = !selectedProfile || !workReady || sync.role !== "owner";
   $("editDiploma").hidden = !show || !canEditDiploma(selectedProfile);
+  $("editDiploma").textContent = diplomaActionLabel(selectedProfile);
   $("editCardDetails").hidden = !selectedProfile || !canEditCardDetails();
 }
 function updateWriteControls() {
