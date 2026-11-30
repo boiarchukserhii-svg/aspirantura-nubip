@@ -639,9 +639,12 @@ const searchableFilters = new Set(["Структурний підрозділ","
 const filterLabel = field => field === "Статус навчання" ? "Статус у ЄДЕБО" : field;
 const filterValue = (field,value) => field === "Курс" ? `${value} курс` : value;
 
+function displayedContingent(card) {
+  return card.diploma && card["Контингент"] === DISMISSED ? COMPLETED : card["Контингент"];
+}
 function sectionCards(archive,allCategories = false) {
   const allowed = archive ? (allCategories ? [COMPLETED,DISMISSED] : [archiveStatus]) : [ACTIVE,LEAVE];
-  return cards.filter(card => allowed.includes(card["Контингент"]));
+  return cards.filter(card => allowed.includes(displayedContingent(card)));
 }
 function filterOptions(field,selection,archive) {
   if (field === "Контингент") return [ACTIVE,LEAVE];
@@ -783,7 +786,7 @@ function renderMetrics() {
     box.className="metric";
     box.dataset.archiveStatus=key;
     box.setAttribute("aria-controls","archive");
-    box.append(icon(symbol,"metricIcon"),el("strong",count(cards.filter(card=>card["Контингент"]===status).length)),el("span",label));
+    box.append(icon(symbol,"metricIcon"),el("strong",count(cards.filter(card=>displayedContingent(card)===status).length)),el("span",label));
     box.onclick=()=>openArchiveCategory(status);
     return box;
   });
@@ -821,9 +824,10 @@ function shortCardRow(record) {
     if (field === "Здобувач") {
       cell.append(nameButton(record));
     } else if (field === "Контингент") {
-      const badge = el("span",record[field] === COMPLETED ? "Завершено навчання" : display(record,field));
-      badge.className = "registryStatus "+["active","leave","done","dismissed"][statuses.indexOf(record[field])];
-      if (record[field] === COMPLETED && record.diploma) badge.classList.add("hasDiploma");
+      const status = displayedContingent(record);
+      const badge = el("span",status === COMPLETED ? "Завершено навчання" : status);
+      badge.className = "registryStatus "+["active","leave","done","dismissed"][statuses.indexOf(status)];
+      if (status === COMPLETED && record.diploma) badge.classList.add("hasDiploma");
       cell.append(badge);
     } else {
       cell.textContent = display(record,field);
@@ -871,7 +875,7 @@ function renderArchive() {
   if (!mobile) {
     content.hidden = true;
     for (const [id,status] of archiveCategories) {
-      const records = matches.filter(card => card["Контингент"] === status);
+      const records = matches.filter(card => displayedContingent(card) === status);
       const empty = $(id+"Empty"), rows = $(id+"Rows");
       empty.hidden = Boolean(records.length);
       empty.textContent = emptyMessage;
@@ -1441,7 +1445,7 @@ function openCard(selected) {
   const related = cards.filter(card => card["ID ФО"] === selected["ID ФО"])
     .sort((a,b) => Number(isArchived(a))-Number(isArchived(b)));
   function select(record) {
-    const currentStatus = record["Контингент"];
+    const currentStatus = displayedContingent(record);
     const parts = String(display(record,"Здобувач")).trim().split(/\s+/);
     const lines = [...parts.slice(0,2)];
     if (parts.length > 2) lines.push(parts.slice(2).join(" "));
@@ -1450,7 +1454,7 @@ function openCard(selected) {
     $("person").setAttribute("aria-label",lines.join(" "));
     $("profileCardNumber").textContent = display(record,"ID картки");
     $("profileLine").textContent = "Доктор філософії · "+display(record,"Курс")+"-й рік навчання";
-    const badge = el("span",currentStatus), form = el("span",display(record,"Форма навчання"));
+    const badge = el("span",currentStatus === COMPLETED ? "Завершено навчання" : currentStatus), form = el("span",display(record,"Форма навчання"));
     badge.className = "pill "+["active","leave","done","dismissed"][statuses.indexOf(currentStatus)];
     if (currentStatus === COMPLETED && record.diploma) badge.classList.add("hasDiploma");
     form.className = "pill";
@@ -1602,8 +1606,9 @@ function openCard(selected) {
     for (const button of $("cardTabs").children) button.setAttribute("aria-pressed",button.dataset.key === String(record["ID картки"]));
   }
   $("cardTabs").replaceChildren(...(related.length > 1 ? related : []).map((record,index) => {
-    const status = record["Контингент"] === COMPLETED ? "Завершення навчання"
-      : record["Контингент"] === DISMISSED ? "Відрахування" : record["Контингент"];
+    const contingent = displayedContingent(record);
+    const status = contingent === COMPLETED ? "Завершення навчання"
+      : contingent === DISMISSED ? "Відрахування" : contingent;
     const button = el("button",`Картка ${index+1} · ${status}`);
     button.dataset.key = record["ID картки"];
     button.onclick = () => select(record);
