@@ -259,7 +259,7 @@ body{background:#f3f7fc;color:#203752}header{background:#edf3fb;color:#182e4c;bo
 </div>
 </section>
 </section>
-<div class="toolbar backupActions"><button id="backup">Зберегти копію реєстру</button><button id="restore">Відкрити копію</button><button id="importForeignMarks" type="button" hidden>Імпортувати позначки іноземців</button><input id="foreignMarksFile" type="file" accept=".json" hidden><input id="backupFile" type="file" accept=".json" hidden></div>
+<div class="toolbar backupActions"><button id="backup">Зберегти копію реєстру</button><button id="restore">Відкрити копію</button><button id="importForeignMarks" type="button" hidden>Імпортувати позначки іноземців</button><input id="foreignMarksFile" type="file" accept=".json" hidden><button id="importSupervisorMarks" type="button" hidden>Імпортувати наукових керівників</button><input id="supervisorMarksFile" type="file" accept=".json" hidden><input id="backupFile" type="file" accept=".json" hidden></div>
 <footer class="siteFooter"><span class="footerBlock">© Сергій БОЯРЧУК, 2026</span><a class="footerBlock" href="https://nubip.edu.ua/department/viddil-aspirantury-doktorantury-ta-atestatsiyi-naukovykh-kadriv">Відділ аспірантури, докторантури та атестації наукових кадрів</a></footer>
 </main>
 <dialog id="card">
@@ -1740,6 +1740,8 @@ function updateSyncControls(message) {
   $("syncTransfer").disabled = sync.busy || !sync.ready;
   $("importForeignMarks").hidden = sync.role !== "owner";
   $("importForeignMarks").disabled = sync.busy || !sync.ready;
+  $("importSupervisorMarks").hidden = $("importForeignMarks").hidden;
+  $("importSupervisorMarks").disabled = $("importForeignMarks").disabled;
   updateWorkAccess();
   updateWriteControls();
 }
@@ -1961,7 +1963,49 @@ function applyForeignStudentMarks(data,registry) {
   return registry.map(card => ids.has(card["ID картки"]) && card.foreignStudent !== true
     ? {...card,foreignStudent:true} : card);
 }
+function applySupervisorMarks(data,registry) {
+  if (data?.format !== "nubip-supervisor-marks-v1" || !Array.isArray(data.cards) || !data.cards.length) {
+    throw Error("Виберіть файл із науковими керівниками.");
+  }
+  const nameKey = value => String(value ?? "").normalize("NFC").trim().replace(/\s+/g," ")
+    .replace(/[\x60’ʼ]/g,"'").toLocaleLowerCase("uk");
+  const byId = new Map(registry.map(card => [card["ID картки"],card]));
+  const updated = new Map();
+  for (const item of data.cards) {
+    const card = byId.get(item?.id);
+    const names = item?.supervisors;
+    if (!card || !nameKey(item.name) || nameKey(card["Здобувач"]) !== nameKey(item.name)
+      || updated.has(item.id) || !Array.isArray(names) || !names.length || names.length > 2
+      || names.some(name => typeof name !== "string" || !nameKey(name))) {
+      throw Error("Запис не збігається зі спільним реєстром: "+(item?.name ?? "без ПІБ"));
+    }
+    const existing = supervisorNames(card);
+    const incoming = new Set(names.map(nameKey));
+    if (incoming.size !== names.length || existing.some(name => !incoming.has(nameKey(name)))) {
+      throw Error("У картці вже зазначено іншого керівника: "+item.name);
+    }
+    const previous = new Set(existing.map(nameKey));
+    const additions = names.filter(name => !previous.has(nameKey(name)));
+    updated.set(item.id,additions.length
+      ? {...card,"Науковий керівник":[...existing,...additions].join("; ")} : card);
+  }
+  return registry.map(card => updated.get(card["ID картки"]) ?? card);
+}
 function setup() {
+  $("importSupervisorMarks").onclick = () => $("supervisorMarksFile").click();
+  $("supervisorMarksFile").onchange = async event => {
+    const input = event.currentTarget, file = input.files[0];
+    input.value = "";
+    if (!file || sync.role !== "owner" || !sync.ready || sync.busy) return;
+    try {
+      const next = applySupervisorMarks(JSON.parse(await file.text()),cards);
+      const changed = next.filter((card,index) => card !== cards[index]).length;
+      if (changed) await saveCards(next,false,true);
+      showNotice(changed ? "Оновлено керівників у картках: "+changed : "Усі керівники вже збережені");
+    } catch (error) {
+      showNotice(sync.api?.errorText(error) ?? error.message,true);
+    }
+  };
   $("importForeignMarks").onclick = () => $("foreignMarksFile").click();
   $("foreignMarksFile").onchange = async event => {
     const input = event.currentTarget, file = input.files[0];
