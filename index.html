@@ -259,7 +259,7 @@ body{background:#f3f7fc;color:#203752}header{background:#edf3fb;color:#182e4c;bo
 </div>
 </section>
 </section>
-<div class="toolbar backupActions"><button id="backup">Зберегти копію реєстру</button><button id="restore">Відкрити копію</button><input id="backupFile" type="file" accept=".json" hidden></div>
+<div class="toolbar backupActions"><button id="backup">Зберегти копію реєстру</button><button id="restore">Відкрити копію</button><button id="importForeignMarks" type="button" hidden>Імпортувати позначки іноземців</button><input id="foreignMarksFile" type="file" accept=".json" hidden><input id="backupFile" type="file" accept=".json" hidden></div>
 <footer class="siteFooter"><span class="footerBlock">© Сергій БОЯРЧУК, 2026</span><a class="footerBlock" href="https://nubip.edu.ua/department/viddil-aspirantury-doktorantury-ta-atestatsiyi-naukovykh-kadriv">Відділ аспірантури, докторантури та атестації наукових кадрів</a></footer>
 </main>
 <dialog id="card">
@@ -330,6 +330,7 @@ body{background:#f3f7fc;color:#203752}header{background:#edf3fb;color:#182e4c;bo
 <fieldset class="newCardFields"><legend>Здобувач</legend>
 <label class="wideField">ПІБ<input name="name" maxlength="240" required></label>
 <label>ID особи в ЄДЕБО<input name="personId" type="number" min="1" step="1" required></label>
+<label><input type="checkbox" name="foreignStudent"> Аспірант-іноземець</label>
 <label>ID картки в ЄДЕБО<input name="cardId" type="number" min="1" step="1" required></label>
 </fieldset>
 <fieldset class="newCardFields"><legend>Навчання</legend>
@@ -1642,7 +1643,7 @@ function openNewCard() {
       }
       if (studyEnd < effective) throw Error("Дата завершення навчання має бути в день поновлення або пізніше.");
       const card = {
-        "ID картки":cardId,"ID ФО":personId,"Здобувач":value("name"),"Дата народження":null,"Курс":course,
+        "ID картки":cardId,"ID ФО":personId,"Здобувач":value("name"),foreignStudent:values.has("foreignStudent"),"Дата народження":null,"Курс":course,
         "Структурний підрозділ":value("department"),"Спеціальність":value("specialty"),"Науковий керівник":supervisorNames({"Науковий керівник":value("supervisor")}).join("; "),"ID ОП":programId,
         "Освітня програма":value("program"),"Форма навчання":value("mode"),"Джерело фінансування":value("funding"),
         "Статус навчання":null,"Початок навчання":effective,"Завершення навчання":studyEnd,
@@ -1737,6 +1738,8 @@ function updateSyncControls(message) {
   $("syncLogout").disabled = sync.busy;
   $("syncTransfer").hidden = sync.role !== "owner" || sync.revision !== 0 || !localCards().length;
   $("syncTransfer").disabled = sync.busy || !sync.ready;
+  $("importForeignMarks").hidden = sync.role !== "owner";
+  $("importForeignMarks").disabled = sync.busy || !sync.ready;
   updateWorkAccess();
   updateWriteControls();
 }
@@ -1864,6 +1867,7 @@ function mergeCards(incoming,preserveManual,protectHistory = false) {
     if (old && Object.hasOwn(old,"Науковий керівник") && (preserveManual || !Object.hasOwn(card,"Науковий керівник"))) {
       incomingCard = {...incomingCard,"Науковий керівник":old["Науковий керівник"]};
     }
+    if (old?.foreignStudent === true) incomingCard = {...incomingCard,foreignStudent:true};
     const manualFields = manualDetails(old);
     if (preserveManual && manualFields.length) {
       incomingCard = {...incomingCard,manualCardFields:manualFields};
@@ -1939,7 +1943,39 @@ function decodeBackup(data) {
   if (data.some(card => !validScheduleMetadata(card))) throw Error("Копія містить некоректні відомості про заплановані накази.");
   return data;
 }
+function applyForeignStudentMarks(data,registry) {
+  if (data?.format !== "nubip-foreign-student-marks-v1" || !Array.isArray(data.cards) || !data.cards.length) {
+    throw Error("Виберіть файл із позначками аспірантів-іноземців.");
+  }
+  const nameKey = value => String(value ?? "").trim().replace(/\s+/g," ")
+    .replace(/[\x60’ʼ]/g,"'").toLocaleLowerCase("uk");
+  const byId = new Map(registry.map(card => [card["ID картки"],card]));
+  const ids = new Set();
+  for (const mark of data.cards) {
+    const card = byId.get(mark?.id);
+    if (!card || !nameKey(mark.name) || nameKey(card["Здобувач"]) !== nameKey(mark.name) || ids.has(mark.id)) {
+      throw Error("Запис не збігається зі спільним реєстром: "+(mark?.name ?? "без ПІБ"));
+    }
+    ids.add(mark.id);
+  }
+  return registry.map(card => ids.has(card["ID картки"]) && card.foreignStudent !== true
+    ? {...card,foreignStudent:true} : card);
+}
 function setup() {
+  $("importForeignMarks").onclick = () => $("foreignMarksFile").click();
+  $("foreignMarksFile").onchange = async event => {
+    const input = event.currentTarget, file = input.files[0];
+    input.value = "";
+    if (!file || sync.role !== "owner" || !sync.ready || sync.busy) return;
+    try {
+      const next = applyForeignStudentMarks(JSON.parse(await file.text()),cards);
+      const changed = next.filter((card,index) => card !== cards[index]).length;
+      if (changed) await saveCards(next,false,true);
+      showNotice(changed ? "Позначено карток: "+changed : "Усі позначки вже збережено");
+    } catch (error) {
+      showNotice(sync.api?.errorText(error) ?? error.message,true);
+    }
+  };
   $("editCardDetails").onclick = () => editCardDetails(selectedProfile);
   $("cancelCardDetails").onclick = () => $("cardDetailsDialog").close();
   $("cardDetailsDialog").addEventListener("cancel",event => { if ($("saveCardDetails").disabled) event.preventDefault(); });
