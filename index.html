@@ -1670,7 +1670,7 @@ function openNewCard() {
   dialog.showModal();
 }
 function setCards(next,reset = false,preserveFilters = false) {
-  cards = next.map(card => applyScheduledOrders(card)).map(card => card["Джерело фінансування"] === "Проектна аспірантура"
+  cards = next.map(correctStudentName).map(card => applyScheduledOrders(card)).map(card => card["Джерело фінансування"] === "Проектна аспірантура"
     ? {...card,"Джерело фінансування":"Проєктна аспірантура"} : card);
   if (reset) filters.clear();
   else if (!preserveFilters) pruneFilters(filters);
@@ -1682,7 +1682,12 @@ function setCards(next,reset = false,preserveFilters = false) {
   renderMetrics(); renderRegistry(); renderCalendar();
   if (!$("archive").hidden) renderArchive();
 }
+function correctStudentName(card) {
+  if (!/^Чжен\s+Яньцзя\s+[-‐‑–—]\s*$/iu.test(card["Здобувач"] ?? "")) return card;
+  return {...card,"Здобувач":"ЧЖЕН Яньцзя"};
+}
 async function saveCards(next,transfer = false,profileEdit = false) {
+  next = next.map(correctStudentName);
   if (sync.uid) {
     if (sync.role !== "owner") throw Error("Спільний реєстр доступний лише для перегляду.");
     if (!sync.ready || sync.revision === null || sync.busy) throw Error("Дочекайтеся підключення або завершення синхронізації.");
@@ -1844,9 +1849,16 @@ async function setupSync() {
           const needsTransfer = role === "owner" && revision === 0 && localCards().length;
           sync.revision = revision;
           sync.ready = true;
-          setCards(needsTransfer ? localCards() : decodeBackup(remote),false,sync.busy && $("card").open);
+          const records = needsTransfer ? localCards() : decodeBackup(remote);
+          const corrected = records.map(correctStudentName);
+          setCards(corrected,false,sync.busy && $("card").open);
           updateSyncControls(needsTransfer ? "Спільний реєстр порожній. Перенесіть локальну копію один раз."
             : role === "viewer" ? "Спільний реєстр · перегляд" : "Реєстр синхронізовано");
+          if (role === "owner" && !needsTransfer && !sync.busy && corrected.some((card,index) => card !== records[index])) {
+            saveCards(corrected,false,true).catch(error => {
+              if (sync.uid === uid) updateSyncControls(api.errorText(error));
+            });
+          }
         },fail);
       },fail);
     });
