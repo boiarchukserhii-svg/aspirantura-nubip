@@ -259,7 +259,7 @@ body{background:#f3f7fc;color:#203752}header{background:#edf3fb;color:#182e4c;bo
 </div>
 </section>
 </section>
-<div class="toolbar backupActions"><button id="backup">Зберегти копію реєстру</button><button id="restore">Відкрити копію</button><button id="importForeignMarks" type="button" hidden>Імпортувати позначки іноземців</button><input id="foreignMarksFile" type="file" accept=".json" hidden><button id="importSupervisorMarks" type="button" hidden>Імпортувати наукових керівників</button><input id="supervisorMarksFile" type="file" accept=".json" hidden><input id="backupFile" type="file" accept=".json" hidden></div>
+<div class="toolbar backupActions"><button id="backup">Зберегти копію реєстру</button><button id="restore">Відкрити копію</button><button id="importForeignMarks" type="button" hidden>Імпортувати позначки іноземців</button><input id="foreignMarksFile" type="file" accept=".json" hidden><button id="importSupervisorMarks" type="button" hidden>Імпортувати наукових керівників</button><input id="supervisorMarksFile" type="file" accept=".json" hidden><button id="importEnrollmentOrders" type="button" hidden>Імпортувати накази про зарахування</button><input id="enrollmentOrdersFile" type="file" accept=".json" hidden><input id="backupFile" type="file" accept=".json" hidden></div>
 <footer class="siteFooter"><span class="footerBlock">© Сергій БОЯРЧУК, 2026</span><a class="footerBlock" href="https://nubip.edu.ua/department/viddil-aspirantury-doktorantury-ta-atestatsiyi-naukovykh-kadriv">Відділ аспірантури, докторантури та атестації наукових кадрів</a></footer>
 </main>
 <dialog id="card">
@@ -1128,7 +1128,7 @@ function editStatus(record,editingIndex = null) {
     const target = action.id === "studyEnd" ? current : action.target;
     let updated = {...record,"Контингент":target,manualStatus:true};
     const entry = {action:action.label,actionId:action.id,from:current,to:target,date:$("statusEffective").value,
-      orderNumber:$("statusOrderNumber").value.trim(),orderDate:$("statusOrderDate").value,
+      orderNumber:formatOrderNumber($("statusOrderNumber").value),orderDate:$("statusOrderDate").value,
       previous:{status:current,leaveEnd:record["Статус по"] ?? null,
         reason:record[leaveFields[1]] ?? null,studyEnd:record["Завершення навчання"] ?? null}};
     if (action.target === LEAVE) {
@@ -1148,7 +1148,7 @@ function editStatus(record,editingIndex = null) {
         if (index === editingIndex) return false;
         if (!Number.isInteger(past.courseTo) || history.some(item => item.undoOf === index)) return false;
         const order = history.findLast(item => item.correctionOf === index) ?? past;
-        return [past,order].some(item => item.orderNumber === entry.orderNumber && item.orderDate === entry.orderDate);
+        return [past,order].some(item => formatOrderNumber(item.orderNumber) === entry.orderNumber && item.orderDate === entry.orderDate);
       });
       if (duplicate) {
         alert("Переведення за цим наказом уже внесено до картки.");
@@ -1363,13 +1363,13 @@ function correctOrder(record,index,currentOrder) {
   form.onsubmit = async event => {
     event.preventDefault();
     if ($("saveOrder").disabled) return;
-    const orderNumber = number.value.trim(), orderDate = date.value;
+    const orderNumber = formatOrderNumber(number.value), orderDate = date.value;
     if (!orderNumber) {
       number.setCustomValidity("Вкажіть номер наказу.");
       number.reportValidity();
       return;
     }
-    if (orderNumber === currentOrder.orderNumber && orderDate === currentOrder.orderDate) {
+    if (orderNumber === formatOrderNumber(currentOrder.orderNumber) && orderDate === currentOrder.orderDate) {
       dialog.close();
       return;
     }
@@ -1493,6 +1493,12 @@ function openCard(selected) {
         return fact;
       });
     }));
+    if (record.enrollmentOrder) {
+      const {orderNumber,orderDate} = record.enrollmentOrder;
+      const fact = el("div");
+      fact.append(el("dt","Наказ про зарахування"),el("dd",`№ ${formatOrderNumber(orderNumber)} від ${formatDate(orderDate)}`));
+      $("profileFacts").append(fact);
+    }
     const deadline = $("profileDeadline");
     deadline.hidden = currentStatus === COMPLETED || currentStatus === DISMISSED;
     const isLeave = currentStatus === LEAVE;
@@ -1540,11 +1546,11 @@ function openCard(selected) {
       const item = el("li");
       const changes = corrections.get(index) ?? [], order = changes.at(-1) ?? entry;
       item.append(el("strong",`${formatDate(entry.date)} · ${entry.action}`),
-        el("div",`Наказ № ${order.orderNumber} від ${formatDate(order.orderDate)}`));
+        el("div",`Наказ № ${formatOrderNumber(order.orderNumber)} від ${formatDate(order.orderDate)}`));
       if (changes.length) {
         const audit = el("details");
         audit.append(el("summary","Попередні реквізити"),...[entry,...changes.slice(0,-1)].map(version =>
-          el("div",`Наказ № ${version.orderNumber} від ${formatDate(version.orderDate)}`)));
+          el("div",`Наказ № ${formatOrderNumber(version.orderNumber)} від ${formatDate(version.orderDate)}`)));
         item.append(audit);
       }
       if (entry.leaveEnd) item.append(el("div",`Відпустка до ${formatDate(entry.leaveEnd)}`));
@@ -1556,7 +1562,7 @@ function openCard(selected) {
       if (entry.scheduled && !cancelled.has(index)) item.append(el("strong",pending?.index === index ? "Заплановано" : "Набрав чинності",pending?.index === index ? "scheduledStatus" : ""));
       if (entry.revisions?.length) {
         const versions = el("details"); versions.append(el("summary","Попередні версії запланованого наказу"),...entry.revisions.map(version =>
-          el("div",`${version.action} · з ${formatDate(version.date)} · наказ № ${version.orderNumber} від ${formatDate(version.orderDate)}`)));
+          el("div",`${version.action} · з ${formatDate(version.date)} · наказ № ${formatOrderNumber(version.orderNumber)} від ${formatDate(version.orderDate)}`)));
         item.append(versions);
       }
       if (cancelled.has(index)) {
@@ -1655,7 +1661,7 @@ function openNewCard() {
         "Статус навчання":null,"Початок навчання":effective,"Завершення навчання":studyEnd,
         "Статус по":null,[leaveFields[1]]:null,"Контингент":ACTIVE,manualStatus:true,
         statusHistory:[{action:"Поновлено з іншого ЗВО",from:null,to:ACTIVE,date:effective,studyEnd,
-          previousUniversity:value("previousUniversity"),orderNumber:value("orderNumber"),orderDate:value("orderDate")}]
+          previousUniversity:value("previousUniversity"),orderNumber:formatOrderNumber(value("orderNumber")),orderDate:value("orderDate")}]
       };
       $("saveNewCard").disabled = $("cancelNewCard").disabled = true;
       const saved = await saveCards([...cards,card]);
@@ -1753,6 +1759,8 @@ function updateSyncControls(message) {
   $("importForeignMarks").disabled = sync.busy || !sync.ready;
   $("importSupervisorMarks").hidden = $("importForeignMarks").hidden;
   $("importSupervisorMarks").disabled = $("importForeignMarks").disabled;
+  $("importEnrollmentOrders").hidden = $("importForeignMarks").hidden;
+  $("importEnrollmentOrders").disabled = $("importForeignMarks").disabled;
   updateWorkAccess();
   updateWriteControls();
 }
@@ -1887,6 +1895,7 @@ function mergeCards(incoming,preserveManual,protectHistory = false) {
     if (old && Object.hasOwn(old,"Науковий керівник") && (preserveManual || !Object.hasOwn(card,"Науковий керівник"))) {
       incomingCard = {...incomingCard,"Науковий керівник":old["Науковий керівник"]};
     }
+    if (old?.enrollmentOrder) incomingCard = {...incomingCard,enrollmentOrder:old.enrollmentOrder};
     if (old?.foreignStudent === true) incomingCard = {...incomingCard,foreignStudent:true};
     const manualFields = manualDetails(old);
     if (preserveManual && manualFields.length) {
@@ -2009,7 +2018,53 @@ function applySupervisorMarks(data,registry) {
   }
   return registry.map(card => updated.get(card["ID картки"]) ?? card);
 }
+function formatOrderNumber(value) {
+  const number = String(value ?? "").trim();
+  const match = /^(?:№\s*)?(\d+)\s*["«“„']?\s*[СC]\s*["»”']?$/iu.exec(number);
+  return match ? match[1]+" «С»" : number;
+}
+function applyEnrollmentOrders(data,registry) {
+  if (data?.format !== "nubip-enrollment-orders-v1" || !Array.isArray(data.cards) || !data.cards.length) {
+    throw Error("Виберіть файл із наказами про зарахування.");
+  }
+  const nameKey = value => String(value ?? "").normalize("NFC").trim().replace(/\s+/g," ")
+    .replace(/[\x60’ʼ]/g,"'").toLocaleLowerCase("uk");
+  const byId = new Map(registry.map(card => [card["ID картки"],card]));
+  const updates = new Map();
+  for (const item of data.cards) {
+    const card = byId.get(item?.id);
+    const orderNumber = formatOrderNumber(item?.orderNumber);
+    const orderDate = item?.orderDate;
+    const date = typeof orderDate === "string" ? new Date(orderDate) : null;
+    if (!card || !nameKey(item.name) || nameKey(card["Здобувач"]) !== nameKey(item.name)
+      || updates.has(item.id) || !/^\d+ «С»$/u.test(orderNumber)
+      || !/^\d{4}-\d{2}-\d{2}$/.test(orderDate) || !date || Number.isNaN(date.getTime())
+      || date.toISOString().slice(0,10) !== orderDate) {
+      throw Error("Некоректний запис про зарахування: "+(item?.name ?? "без ПІБ"));
+    }
+    const existing = card.enrollmentOrder;
+    if (existing && (formatOrderNumber(existing.orderNumber) !== orderNumber || existing.orderDate !== orderDate)) {
+      throw Error("У картці вже зазначено інший наказ про зарахування: "+item.name);
+    }
+    updates.set(item.id,existing?.orderNumber === orderNumber ? card : {...card,enrollmentOrder:{orderNumber,orderDate}});
+  }
+  return registry.map(card => updates.get(card["ID картки"]) ?? card);
+}
 function setup() {
+  $("importEnrollmentOrders").onclick = () => $("enrollmentOrdersFile").click();
+  $("enrollmentOrdersFile").onchange = async event => {
+    const input = event.currentTarget, file = input.files[0];
+    input.value = "";
+    if (!file || sync.role !== "owner" || !sync.ready || sync.busy) return;
+    try {
+      const next = applyEnrollmentOrders(JSON.parse(await file.text()),cards);
+      const changed = next.filter((card,index) => card !== cards[index]).length;
+      if (changed) await saveCards(next,false,true);
+      showNotice(changed ? "Додано накази про зарахування у картках: "+changed : "Усі накази про зарахування вже збережено");
+    } catch (error) {
+      showNotice(sync.api?.errorText(error) ?? error.message,true);
+    }
+  };
   $("importSupervisorMarks").onclick = () => $("supervisorMarksFile").click();
   $("supervisorMarksFile").onchange = async event => {
     const input = event.currentTarget, file = input.files[0];
