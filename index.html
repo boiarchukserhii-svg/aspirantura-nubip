@@ -1228,6 +1228,7 @@ function editSupervisor(record) {
   dialog.showModal(); input.focus();
 }
 const editableDetails = [
+  {field:"Здобувач",label:"ПІБ здобувача",required:true},
   {field:"Курс",label:"Курс навчання",numeric:true},
   {field:"Завершення навчання",label:"Дата завершення навчання",date:true},
   {field:"Структурний підрозділ",label:"Факультет/ННІ"},
@@ -1248,10 +1249,14 @@ function editCardDetails(record) {
   const submit=$("saveCardDetails"), cancel=$("cancelCardDetails");
   errorBox.hidden=true;
   submit.disabled=cancel.disabled=false;
-  $("cardDetailsFields").replaceChildren(...editableDetails.map(({field,label,numeric,date},index) => {
+  $("cardDetailsFields").replaceChildren(...editableDetails.map(({field,label,numeric,date,required},index) => {
     const wrapper=el("label",label),input=el("input");
     input.name=field;
-    if(date) {
+    if(required) {
+      input.required=true;
+      input.maxLength=240;
+      wrapper.append(input);
+    } else if(date) {
       input.type="date";
       if(record["Початок навчання"])input.min=record["Початок навчання"];
       wrapper.append(input);
@@ -1276,8 +1281,9 @@ function editCardDetails(record) {
     errorBox.hidden=true;
     const updated={...record},changed=[];
     try {
-      for(const {field,label,numeric,date} of editableDetails){
+      for(const {field,label,numeric,date,required} of editableDetails){
         const value=form.elements.namedItem(field).value.trim();
+        if(required&&!value)throw Error("Вкажіть ПІБ здобувача");
         if(value===String(record[field]??"").trim())continue;
         const normalized=value?(numeric?Number(value):value):null;
         if(numeric&&normalized!==null&&(!Number.isSafeInteger(normalized)||normalized<1)){
