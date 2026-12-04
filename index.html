@@ -207,7 +207,7 @@ body{background:#f3f7fc;color:#203752}header{background:#edf3fb;color:#182e4c;bo
 
 </section>
 <section class="panel">
-<nav class="toolbar mainNav" aria-label="Розділи"><button id="registryTab" aria-pressed="true">Реєстр</button><button id="calendarTab" aria-pressed="false">Календар строків</button><button id="archiveTab" aria-pressed="false">Архів</button><button id="workTab" type="button" aria-pressed="false" hidden>У роботі</button><button id="export" title="Експорт реєстру у CSV для Excel">Експорт</button></nav>
+<nav class="toolbar mainNav" aria-label="Розділи"><button id="registryTab" aria-pressed="true">Реєстр</button><button id="calendarTab" aria-pressed="false">Календар строків</button><button id="plannedChangesTab" aria-pressed="false">Заплановані зміни</button><button id="archiveTab" aria-pressed="false">Архів</button><button id="workTab" type="button" aria-pressed="false" hidden>У роботі</button><button id="export" title="Експорт реєстру у CSV для Excel">Експорт</button></nav>
 <section id="work" class="calendarSection" aria-label="У роботі" hidden>
   <h2>У роботі</h2>
   <p id="workStatus" role="status"></p>
@@ -249,6 +249,11 @@ body{background:#f3f7fc;color:#203752}header{background:#edf3fb;color:#182e4c;bo
 </details>
 </div>
 </div>
+<section id="plannedChanges" class="calendarSection" aria-labelledby="plannedChangesTitle" hidden>
+<h2 id="plannedChangesTitle">Заплановані зміни</h2>
+<p id="emptyPlannedChanges" hidden>Немає наказів із майбутньою датою набрання чинності</p>
+<div class="scroll"><table><thead><tr><th>Здобувач</th><th>Дія за наказом</th><th>Набрання чинності</th></tr></thead><tbody id="plannedChangesBody"></tbody></table></div>
+</section>
 <section id="archive" class="calendarSection" aria-label="Архів" hidden>
 <div class="registryControls"><label class="registrySearch">Пошук за ПІБ<input id="archiveSearch" type="search" placeholder="Введіть ім’я або прізвище"></label><button type="button" id="openArchiveFilters" aria-haspopup="dialog"><span class="filterDesktopLabel">Фільтри</span><span class="filterMobileLabel">Фільтр</span><span id="archiveFilterCount"></span></button></div>
 <div class="activeFilters" id="archiveActiveFilters" aria-label="Активні фільтри архіву" hidden></div>
@@ -536,8 +541,9 @@ async function readFiles(files) {
 }
 
 function deadlines(cards,asOf) {
-  const events = [];
+  const events = [], today = kyivDay();
   for (const card of cards) {
+    if (pendingScheduled(card,today)) continue;
     if (card["Контингент"] === COMPLETED || card["Контингент"] === DISMISSED) continue;
     const end = card["Завершення навчання"];
     const leave = card["Контингент"] === LEAVE ? card["Статус по"] : null;
@@ -754,7 +760,7 @@ function renderMetrics() {
     if (!attention.has(id) || (due && (!previous || due < previous))) attention.set(id,due);
   }
   const ending = active.filter(c => c["Завершення навчання"]?.startsWith(`${COMPLETION_YEAR}-`));
-  const pending = new Map(cards.map(card => [card["ID картки"],pendingScheduled(card)]).filter(([,schedule]) => schedule));
+  const pending = renderPlannedChanges();
   const values = [[active,"Навчаються","people"],[leave,"Академічні відпустки","calendar"],
     [ending,"Завершують","cap"],[cards.filter(c => attention.has(c["ID картки"])),"Потребують уваги","bell"]];
   metricGroups = values.map(([records,label],index) => ({
@@ -800,19 +806,13 @@ function renderMetrics() {
   const planned = el("button");
   planned.type = "button";
   planned.className = "metric";
-  planned.setAttribute("aria-controls","registry");
-  planned.setAttribute("aria-pressed",String(selectedMetric === values.length));
-  planned.append(icon("calendar","metricIcon"),el("strong",count(pending.size)),el("span","Заплановані зміни"));
-  metricGroups.push({label:"Заплановані зміни",ids:new Set(pending.keys()),scheduled:true,
-    date:card => pending.get(card["ID картки"])?.entry.date});
+  planned.setAttribute("aria-controls","plannedChanges");
+  planned.setAttribute("aria-pressed",String(!$("plannedChanges").hidden));
+  planned.append(icon("calendar","metricIcon"),el("strong",count(pending)),el("span","Заплановані зміни"));
   planned.onclick = () => {
-    selectedMetric = values.length;
-    $("search").value = "";
-    filters.clear();
-    $("registryTab").click();
-    $("registryList").open = true;
-    renderRegistry();
-    $("registryTab").scrollIntoView({block:"start"});
+    $("plannedChangesTab").click();
+    $("plannedChangesTab").focus({preventScroll:true});
+    $("plannedChangesTab").scrollIntoView({block:"start"});
   };
   const archivePair = el("div");
   archivePair.className = "archive-metric-pair";
@@ -936,8 +936,8 @@ function renderRegistry() {
   const group = selectedMetric === null ? null : metricGroups[selectedMetric];
   $("metricSelection").hidden = !group;
   $("metricSelectionLabel").textContent = group?.label ?? "";
-  [...$("metrics").querySelectorAll("button[aria-pressed]")].forEach((button,index) => button.setAttribute("aria-pressed",String(index === selectedMetric)));
-  const matches = (group?.scheduled ? cards : sectionCards(false)).filter(card => (!group || group.ids.has(card["ID картки"]))
+  [...$("metrics").querySelectorAll('button[aria-controls="registry"][aria-pressed]')].forEach((button,index) => button.setAttribute("aria-pressed",String(index === selectedMetric)));
+  const matches = sectionCards(false).filter(card => (!group || group.ids.has(card["ID картки"]))
     && String(display(card,"Здобувач")).toLocaleLowerCase("uk").includes(query)
     && [...filters].every(([field,value]) => matchesFilter(card,field,value)));
   const compareNames = (a,b) => collator.compare(display(a,"Здобувач"),display(b,"Здобувач"));
@@ -986,13 +986,29 @@ function renderRegistry() {
       section.rows.push(row);
     }
     if (group?.date) {
-      const label = group.scheduled ? "Набрання чинності" : selectedMetric === 1 ? "Відпустка до" : "Дата для контролю";
+      const label = selectedMetric === 1 ? "Відпустка до" : "Дата для контролю";
       const dateCell = el("td",`${label} · ${formatDate(group.date(record))}`);
       dateCell.className = "registryDeadline";
       row.append(dateCell);
     }
     return [...headings,row];
   }));
+}
+function renderPlannedChanges() {
+  const today = kyivDay();
+  const entries = cards.flatMap(card => {
+    const schedule = pendingScheduled(card,today);
+    return schedule ? [{card,entry:schedule.entry}] : [];
+  }).sort((a,b) => a.entry.date.localeCompare(b.entry.date)
+    || collator.compare(display(a.card,"Здобувач"),display(b.card,"Здобувач")));
+  $("plannedChangesBody").replaceChildren(...entries.map(({card,entry}) => {
+    const row = el("tr"), person = el("td");
+    person.append(nameButton(card));
+    row.append(person,el("td",entry.action || entry.to),el("td",formatDate(entry.date)));
+    return row;
+  }));
+  $("emptyPlannedChanges").hidden = Boolean(entries.length);
+  return entries.length;
 }
 function renderCalendar() {
   const events = $("asOf").value ? deadlines(cards,$("asOf").value) : [];
@@ -2215,7 +2231,7 @@ function setup() {
     };
   }
   $("archiveSearch").oninput = renderArchive;
-  const sections = ["registry","calendar","archive","work"];
+  const sections = ["registry","calendar","plannedChanges","archive","work"];
   for (const name of sections) {
     $(name+"Tab").onclick = () => {
       if (name === "work" && sync.role !== "owner") return;
@@ -2228,6 +2244,7 @@ function setup() {
         $(section).hidden = section !== name;
         $(section+"Tab").setAttribute("aria-pressed",section === name);
       }
+      $("metrics").querySelector('[aria-controls="plannedChanges"]')?.setAttribute("aria-pressed",String(name === "plannedChanges"));
       if (name === "archive") renderArchive();
       if (name === "work") renderWork();
     };
