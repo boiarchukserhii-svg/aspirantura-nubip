@@ -1,4 +1,4 @@
-const CACHE = "aspirantura-nubip-app-v91-program-spelling";
+const CACHE = "aspirantura-nubip-app-v92-mobile-navigation";
 const HOME = new URL("./",self.location).href;
 const FONTS = ["Zakon-Regular.otf","Zakon-Bold.otf"].map(name => new URL(name,HOME).href);
 async function refreshPage(request) {
