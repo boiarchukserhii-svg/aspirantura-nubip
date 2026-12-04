@@ -749,6 +749,7 @@ function renderMetrics() {
     if (!attention.has(id) || (due && (!previous || due < previous))) attention.set(id,due);
   }
   const ending = active.filter(c => c["Завершення навчання"]?.startsWith(`${COMPLETION_YEAR}-`));
+  const pending = new Map(cards.map(card => [card["ID картки"],pendingScheduled(card)]).filter(([,schedule]) => schedule));
   const values = [[active,"Навчаються","people"],[leave,"Академічні відпустки","calendar"],
     [ending,"Завершують","cap"],[cards.filter(c => attention.has(c["ID картки"])),"Потребують уваги","bell"]];
   metricGroups = values.map(([records,label],index) => ({
@@ -791,7 +792,24 @@ function renderMetrics() {
     box.onclick=()=>openArchiveCategory(status);
     return box;
   });
-  $("metrics").replaceChildren(...recentMetrics,...archiveMetrics);
+  const planned = el("button");
+  planned.type = "button";
+  planned.className = "metric";
+  planned.setAttribute("aria-controls","registry");
+  planned.setAttribute("aria-pressed",String(selectedMetric === values.length));
+  planned.append(icon("calendar","metricIcon"),el("strong",count(pending.size)),el("span","Заплановані зміни"));
+  metricGroups.push({label:"Заплановані зміни",ids:new Set(pending.keys()),scheduled:true,
+    date:card => pending.get(card["ID картки"])?.entry.date});
+  planned.onclick = () => {
+    selectedMetric = values.length;
+    $("search").value = "";
+    filters.clear();
+    $("registryTab").click();
+    $("registryList").open = true;
+    renderRegistry();
+    $("registryTab").scrollIntoView({block:"start"});
+  };
+  $("metrics").replaceChildren(...recentMetrics,planned,...archiveMetrics);
   const courses = new Map([1,2,3,4].map(course => [course,0]));
   for (const card of active) {
     const course = card["Курс"];
@@ -830,6 +848,8 @@ function shortCardRow(record) {
       badge.className = "registryStatus "+["active","leave","done","dismissed"][statuses.indexOf(status)];
       if (status === COMPLETED && record.diploma) badge.classList.add("hasDiploma");
       cell.append(badge);
+      const pending = pendingScheduled(record);
+      if (pending) cell.append(el("p",`Заплановано з ${formatDate(pending.entry.date)} · ${pending.entry.action || pending.entry.to}`));
     } else {
       cell.textContent = display(record,field);
       if (field === "Спеціальність") {
@@ -905,7 +925,7 @@ function renderRegistry() {
   $("metricSelection").hidden = !group;
   $("metricSelectionLabel").textContent = group?.label ?? "";
   [...$("metrics").querySelectorAll("button[aria-pressed]")].forEach((button,index) => button.setAttribute("aria-pressed",String(index === selectedMetric)));
-  const matches = sectionCards(false).filter(card => (!group || group.ids.has(card["ID картки"]))
+  const matches = (group?.scheduled ? cards : sectionCards(false)).filter(card => (!group || group.ids.has(card["ID картки"]))
     && String(display(card,"Здобувач")).toLocaleLowerCase("uk").includes(query)
     && [...filters].every(([field,value]) => matchesFilter(card,field,value)));
   const compareNames = (a,b) => collator.compare(display(a,"Здобувач"),display(b,"Здобувач"));
@@ -954,7 +974,7 @@ function renderRegistry() {
       section.rows.push(row);
     }
     if (group?.date) {
-      const label = selectedMetric === 1 ? "Відпустка до" : "Дата для контролю";
+      const label = group.scheduled ? "Набрання чинності" : selectedMetric === 1 ? "Відпустка до" : "Дата для контролю";
       const dateCell = el("td",`${label} · ${formatDate(group.date(record))}`);
       dateCell.className = "registryDeadline";
       row.append(dateCell);
