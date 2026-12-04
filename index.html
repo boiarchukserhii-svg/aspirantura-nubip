@@ -64,6 +64,11 @@ body{background:#f3f7fc;color:#203752}header{background:#edf3fb;color:#182e4c;bo
 @media(max-width:760px){.appMark{width:28px;height:28px;border-radius:6px}}
 .metrics .metric{border:0;border-radius:19px;background:#e5efff;color:#627681}
 .metrics .metric:nth-child(2){background:#e5f0ff}.metrics .metric:nth-child(3){background:#f0eafb}.metrics .metric:nth-child(4){background:#fff0e6}
+.archive-metric-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;min-width:0}
+.metrics .archive-metric-pair .metric{min-width:0;padding:8px 4px;text-align:center;justify-items:center;overflow-wrap:anywhere;font-size:clamp(11px,1.2vw,14px)}
+.metrics .archive-metric-pair .metric .metricIcon{width:20px;height:20px}
+#archiveDesktop.archive-parallel{grid-template-columns:repeat(2,minmax(0,1fr))}
+#archiveDesktop.archive-parallel .archiveCardList{max-height:52vh;overflow:auto}
 .metrics .metric[data-archive-status="completed"]{background:#e7f4ec}
 .metrics .metric[data-archive-status="dismissed"]{background:#fbeceb}
 .metrics .metric strong{color:#253e4b}.metrics .metric .metricIcon{color:#195bb5}
@@ -809,7 +814,10 @@ function renderMetrics() {
     renderRegistry();
     $("registryTab").scrollIntoView({block:"start"});
   };
-  $("metrics").replaceChildren(...recentMetrics,planned,...archiveMetrics);
+  const archivePair = el("div");
+  archivePair.className = "archive-metric-pair";
+  archivePair.append(...archiveMetrics);
+  $("metrics").replaceChildren(...recentMetrics,planned,archivePair);
   const courses = new Map([1,2,3,4].map(course => [course,0]));
   for (const card of active) {
     const course = card["Курс"];
@@ -870,23 +878,27 @@ const archiveCategories = [["archiveCompleted",COMPLETED],["archiveDismissed",DI
 const mobileLayout = matchMedia("(max-width:760px)");
 let archiveStatus = COMPLETED;
 let archiveExpanded = false;
+let archiveParallel = false;
 function openArchiveCategory(status){
+  archiveParallel=true;
   const category=archiveCategories.find(([,value])=>value===status)[0];
   archiveStatus=status;
   archiveExpanded=true;
   $("archiveSearch").value="";
   archiveFilters.clear();
   $("archiveTab").click();
-  const target=mobileLayout.matches?$(category):$(category+"Rows").closest(".calendarSection").querySelector("h3");
-  if(!mobileLayout.matches)target.tabIndex=-1;
+  const target=$(category+"Rows").closest(".calendarSection").querySelector("h3");
+  target.tabIndex=-1;
   target.focus({preventScroll:true});
   target.scrollIntoView({block:"start"});
 }
 function renderArchive() {
-  const mobile = mobileLayout.matches;
+  const mobile = mobileLayout.matches && !archiveParallel;
   const content = $("archiveContent");
   const query = $("archiveSearch").value.trim().toLocaleLowerCase("uk");
   $("archiveDesktop").hidden = mobile;
+  $("archiveDesktop").classList.toggle("archive-parallel",archiveParallel);
+  $("archiveCategories").hidden = !mobile;
   renderActiveFilters(true);
   const matches = sectionCards(true,!mobile || Boolean(query)).filter(card =>
     String(display(card,"Здобувач")).toLocaleLowerCase("uk").includes(query)
