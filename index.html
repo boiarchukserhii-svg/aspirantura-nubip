@@ -1011,7 +1011,7 @@ function renderPlannedChanges() {
   $("plannedChangesBody").replaceChildren(...entries.map(({card,entry}) => {
     const row = el("tr"), person = el("td");
     person.append(nameButton(card));
-    row.append(person,el("td",entry.action || entry.to),el("td",formatDate(entry.date)));
+    row.append(person,el("td",entry.action === "Поновити навчання" ? "Поновити на навчання" : entry.action || entry.to),el("td",formatDate(entry.date)));
     return row;
   }));
   $("emptyPlannedChanges").hidden = Boolean(entries.length);
