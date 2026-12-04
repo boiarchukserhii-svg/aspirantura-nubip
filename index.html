@@ -1682,7 +1682,7 @@ function openNewCard() {
   dialog.showModal();
 }
 function setCards(next,reset = false,preserveFilters = false) {
-  cards = next.map(correctStudentName).map(card => applyScheduledOrders(card)).map(card => card["Джерело фінансування"] === "Проектна аспірантура"
+  cards = next.map(correctRegistryCard).map(card => applyScheduledOrders(card)).map(card => card["Джерело фінансування"] === "Проектна аспірантура"
     ? {...card,"Джерело фінансування":"Проєктна аспірантура"} : card);
   if (reset) filters.clear();
   else if (!preserveFilters) pruneFilters(filters);
@@ -1694,12 +1694,22 @@ function setCards(next,reset = false,preserveFilters = false) {
   renderMetrics(); renderRegistry(); renderCalendar();
   if (!$("archive").hidden) renderArchive();
 }
-function correctStudentName(card) {
+function canonicalProgramName(value) {
+  return value.trim().replace(/['ʼ‘`´]/g,"’")
+    .replace(/^Автомобільний транcпорт$/u,"Автомобільний транспорт")
+    .replace(/^Автоматизація та комп’ютерно інтегровані технології$/u,"Автоматизація та комп’ютерно-інтегровані технології");
+}
+function correctRegistryCard(card) {
+  const program = card["Освітня програма"];
+  if (typeof program === "string") {
+    const corrected = canonicalProgramName(program);
+    if (corrected !== program) card = {...card,"Освітня програма":corrected};
+  }
   if (!/^Чжен\s+Яньцзя\s+[-‐‑–—]\s*$/iu.test(card["Здобувач"] ?? "")) return card;
   return {...card,"Здобувач":"ЧЖЕН Яньцзя"};
 }
 async function saveCards(next,transfer = false,profileEdit = false) {
-  next = next.map(correctStudentName);
+  next = next.map(correctRegistryCard);
   if (sync.uid) {
     if (sync.role !== "owner") throw Error("Спільний реєстр доступний лише для перегляду.");
     if (!sync.ready || sync.revision === null || sync.busy) throw Error("Дочекайтеся підключення або завершення синхронізації.");
@@ -1864,7 +1874,7 @@ async function setupSync() {
           sync.revision = revision;
           sync.ready = true;
           const records = needsTransfer ? localCards() : decodeBackup(remote);
-          const corrected = records.map(correctStudentName);
+          const corrected = records.map(correctRegistryCard);
           setCards(corrected,false,sync.busy && $("card").open);
           updateSyncControls(needsTransfer ? "Спільний реєстр порожній. Перенесіть локальну копію один раз."
             : role === "viewer" ? "Спільний реєстр · перегляд" : "Реєстр синхронізовано");
