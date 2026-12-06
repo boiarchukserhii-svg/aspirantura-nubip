@@ -551,7 +551,7 @@ function deadlines(cards,asOf) {
   const events = [], today = kyivDay();
   for (const card of cards) {
     if (pendingScheduled(card,today)) continue;
-    if (card["Контингент"] === COMPLETED || card["Контингент"] === DISMISSED) continue;
+    if ([COMPLETED,DISMISSED].includes(displayedContingent(card))) continue;
     const end = card["Завершення навчання"];
     const leave = card["Контингент"] === LEAVE ? card["Статус по"] : null;
     const dates = [["Завершення навчання",end]];
@@ -659,7 +659,7 @@ const filterLabel = field => field === "Статус навчання" ? "Ста
 const filterValue = (field,value) => field === "Курс" ? `${value} курс` : value;
 
 function displayedContingent(card) {
-  return card.diploma && card["Контингент"] === DISMISSED ? COMPLETED : card["Контингент"];
+  return card.diploma ? COMPLETED : card["Контингент"];
 }
 function sectionCards(archive,allCategories = false) {
   const allowed = archive ? (allCategories ? [COMPLETED,DISMISSED] : [archiveStatus]) : [ACTIVE,LEAVE];
@@ -758,8 +758,8 @@ function renderActiveFilters(archive = false) {
 }
 
 function renderMetrics() {
-  const active = cards.filter(c => c["Контингент"] === ACTIVE);
-  const leave = cards.filter(c => c["Контингент"] === LEAVE);
+  const active = cards.filter(c => displayedContingent(c) === ACTIVE);
+  const leave = cards.filter(c => displayedContingent(c) === LEAVE);
   const attention = new Map();
   for (const {card,due} of $("asOf").value ? deadlines(cards,$("asOf").value) : []) {
     const id = card["ID картки"];
@@ -2002,7 +2002,7 @@ function exportRegistry() {
     const text = String(value ?? "");
     return '"'+(/^[\s]*[=+@-]|^[\t\r\n]/.test(text) ? "'" : "")+text.replaceAll('"','""')+'"';
   };
-  const rows = [columns,...cards.map(card => columns.map(field => card[field]))];
+  const rows = [columns,...cards.map(card => columns.map(field => card.diploma && ["Контингент","Статус навчання"].includes(field) ? "Завершено навчання" : card[field]))];
   download("Аспіранти НУБіП України.csv","text/csv;charset=utf-8","\ufeff"+rows.map(row => row.map(cell).join(";")).join("\r\n"));
 }
 function validScheduleMetadata(card) {
