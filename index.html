@@ -592,7 +592,7 @@ function matchesFilter(record,field,value) {
   }
   return filterValues(record,field).includes(value);
 }
-const formatPersonName = value => String(value).trim().replace(/^\S+/,surname => surname.toLocaleUpperCase("uk"));
+const formatPersonName = value => String(value).trim().replace(/\x60/g,"’").replace(/^\S+/,surname => surname.toLocaleUpperCase("uk"));
 function display(record,field) {
   if (field === "Здобувач") return record[field] == null ? "—" : formatPersonName(record[field]);
   if (field === "Науковий керівник") return supervisorNames(record).map(formatPersonName).join("; ") || "Не зазначено";
@@ -1760,6 +1760,12 @@ function canonicalProgramName(value) {
     .replace(/^Автоматизація та комп’ютерно інтегровані технології$/u,"Автоматизація та комп’ютерно-інтегровані технології");
 }
 function correctRegistryCard(card) {
+  for (const field of ["Здобувач","Науковий керівник","Спеціальність","Підстави надання академічної відпустки"]) {
+    const value = card[field];
+    if (typeof value === "string" && /\x60/.test(value)) {
+      card = {...card,[field]:value.replace(/\x60/g,"’")};
+    }
+  }
   const program = card["Освітня програма"];
   if (typeof program === "string") {
     const corrected = canonicalProgramName(program);
@@ -2509,5 +2515,6 @@ if (location.protocol === "https:" || location.hostname === "localhost") {
 }
 </script>
 </html>
+
 
 
