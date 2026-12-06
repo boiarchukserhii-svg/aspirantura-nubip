@@ -658,8 +658,16 @@ const searchableFilters = new Set(["Структурний підрозділ","
 const filterLabel = field => field === "Статус навчання" ? "Статус у ЄДЕБО" : field;
 const filterValue = (field,value) => field === "Курс" ? `${value} курс` : value;
 
+function diplomaCompleted(card,today){
+ const diploma=card.diploma;
+ if(!diploma||diploma.date>today)return false;
+ const history=card.statusHistory??[];
+ const cancelled=new Set(history.map(entry=>entry.undoOf).filter(Number.isInteger));
+ return !history.some((entry,index)=>entry.scheduled===true&&entry.date>today&&!cancelled.has(index)
+  &&["Відраховано","Завершив(-ла) навчання"].includes(entry.to));
+}
 function displayedContingent(card) {
-  return card.diploma ? COMPLETED : card["Контингент"];
+  return diplomaCompleted(card,kyivDay()) ? COMPLETED : card["Контингент"];
 }
 function sectionCards(archive,allCategories = false) {
   const allowed = archive ? (allCategories ? [COMPLETED,DISMISSED] : [archiveStatus]) : [ACTIVE,LEAVE];
@@ -1361,22 +1369,19 @@ function editCardDetails(record) {
 }
 let selectedProfile = null;
 function diplomaActionLabel(record) {
-  return record?.["Контингент"] === DISMISSED ? "Додати реквізити диплома" : "Видати диплом";
+  return record?.diploma ? "Редагувати реквізити диплома" : "Додати реквізити диплома";
 }
 function canEditDiploma(record) {
-  return !record.diploma && !pendingScheduled(record) && [ACTIVE,LEAVE,COMPLETED,DISMISSED].includes(record["Контингент"]);
+  return (!record.diploma || record.diploma.date > kyivDay()) && [ACTIVE,LEAVE,COMPLETED,DISMISSED].includes(record["Контингент"]);
 }
 function editDiploma(record) {
   if (!canEdit() || !canEditDiploma(record)) return;
   const dialog = $("diplomaDialog"), form = $("diplomaForm"), errorBox = $("diplomaError");
   const series = $("diplomaSeries"), number = $("diplomaNumber"), date = $("diplomaDate");
-  const now = new Date();
-  const today = new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,10);
   $("diplomaTitle").textContent = diplomaActionLabel(record);
   series.value = record.diploma?.series ?? "";
   number.value = record.diploma?.number ?? "";
   date.value = record.diploma?.date ?? "";
-  date.max = today;
   errorBox.hidden = true;
   for (const field of [series,number]) {
     field.setCustomValidity("");
@@ -1581,7 +1586,7 @@ function openCard(selected) {
     $("profileDiplomaDetails").replaceChildren(...(record.diploma ? [
       el("dt","Серія диплома"),el("dd",record.diploma.series),
       el("dt","Номер диплома"),el("dd",record.diploma.number),
-      el("dt","Дата видачі"),el("dd",formatDate(record.diploma.date))
+      el("dt",record.diploma.date>kyivDay()?"Запланована дата видачі":"Дата видачі"),el("dd",formatDate(record.diploma.date))
     ] : []));
     const history = record.statusHistory ?? [];
     const movement = el("dd");
@@ -2002,7 +2007,7 @@ function exportRegistry() {
     const text = String(value ?? "");
     return '"'+(/^[\s]*[=+@-]|^[\t\r\n]/.test(text) ? "'" : "")+text.replaceAll('"','""')+'"';
   };
-  const rows = [columns,...cards.map(card => columns.map(field => card.diploma && ["Контингент","Статус навчання"].includes(field) ? "Завершено навчання" : card[field]))];
+  const rows = [columns,...cards.map(card => columns.map(field => diplomaCompleted(card,kyivDay()) && ["Контингент","Статус навчання"].includes(field) ? "Завершено навчання" : card[field]))];
   download("Аспіранти НУБіП України.csv","text/csv;charset=utf-8","\ufeff"+rows.map(row => row.map(cell).join(";")).join("\r\n"));
 }
 function validScheduleMetadata(card) {
