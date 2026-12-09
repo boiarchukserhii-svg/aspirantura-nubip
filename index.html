@@ -373,6 +373,7 @@ body{background:#f3f7fc;color:#203752}header{background:#edf3fb;color:#182e4c;bo
 <fieldset class="newCardFields"><legend>Поновлення з іншого ЗВО</legend>
 <label class="wideField">Попередній ЗВО<input name="previousUniversity" maxlength="240" required></label>
 <label>Дата поновлення<input name="effective" type="date" required></label>
+<label>Строк ліквідації академічної різниці<input name="academicDifferenceDue" type="date"></label>
 <label>Номер наказу<input name="orderNumber" maxlength="80" required></label>
 <label>Дата наказу<input name="orderDate" type="date" required></label>
 </fieldset>
@@ -1013,7 +1014,12 @@ function renderPlannedChanges() {
   const today = kyivDay();
   const entries = cards.flatMap(card => {
     const schedule = pendingScheduled(card,today);
-    return schedule ? [{card,entry:schedule.entry}] : [];
+    const planned = schedule ? [{card,entry:schedule.entry}] : [];
+    const due = card.academicDifferenceDue;
+    if (due && due >= today && [ACTIVE,LEAVE].includes(card["Контингент"])) {
+      planned.push({card,entry:{action:"Ліквідація академічної різниці",date:due}});
+    }
+    return planned;
   }).sort((a,b) => a.entry.date.localeCompare(b.entry.date)
     || collator.compare(display(a.card,"Здобувач"),display(b.card,"Здобувач")));
   $("plannedChangesBody").replaceChildren(...entries.map(({card,entry}) => {
@@ -1294,6 +1300,7 @@ const editableDetails = [
   {field:"Здобувач",label:"ПІБ здобувача",required:true},
   {field:"Курс",label:"Курс навчання",numeric:true},
   {field:"Завершення навчання",label:"Дата завершення навчання",date:true},
+  {field:"academicDifferenceDue",label:"Строк ліквідації академічної різниці",date:true},
   {field:"Структурний підрозділ",label:"Факультет/ННІ"},
   {field:"Спеціальність",label:"Спеціальність"},
   {field:"Освітня програма",label:"ОНП"},
@@ -1353,7 +1360,7 @@ function editCardDetails(record) {
           throw Error("Вкажіть додатне ціле число в полі «"+label+"»");
         }
         if(date&&normalized&&record["Початок навчання"]&&normalized<record["Початок навчання"]){
-          throw Error("Дата завершення навчання не може передувати даті початку");
+          throw Error("Дата в полі «"+label+"» не може передувати даті початку навчання");
         }
         updated[field]=normalized;
         changed.push(field);
@@ -1714,11 +1721,14 @@ function openNewCard() {
         throw Error("Заповніть усі обов’язкові поля.");
       }
       if (studyEnd < effective) throw Error("Дата завершення навчання має бути в день поновлення або пізніше.");
+      const differenceDue = value("academicDifferenceDue");
+      if (differenceDue && differenceDue < effective) throw Error("Строк ліквідації академічної різниці не може передувати поновленню.");
       const card = {
         "ID картки":cardId,"ID ФО":personId,"Здобувач":value("name"),foreignStudent:values.has("foreignStudent"),"Дата народження":null,"Курс":course,
         "Структурний підрозділ":value("department"),"Спеціальність":value("specialty"),"Науковий керівник":supervisorNames({"Науковий керівник":value("supervisor")}).join("; "),"ID ОП":programId,
         "Освітня програма":value("program"),"Форма навчання":value("mode"),"Джерело фінансування":value("funding"),
         "Статус навчання":null,"Початок навчання":effective,"Завершення навчання":studyEnd,
+        ...(differenceDue ? {academicDifferenceDue:differenceDue,manualCardFields:["academicDifferenceDue"]} : {}),
         "Статус по":null,[leaveFields[1]]:null,"Контингент":ACTIVE,manualStatus:true,
         statusHistory:[{action:"Поновлено з іншого ЗВО",from:null,to:ACTIVE,date:effective,studyEnd,
           previousUniversity:value("previousUniversity"),orderNumber:formatOrderNumber(value("orderNumber")),orderDate:value("orderDate")}]
