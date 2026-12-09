@@ -1069,6 +1069,24 @@ function kyivDay(now = new Date()) {
   const value = type => parts.find(part => part.type === type).value;
   return `${value("year")}-${value("month")}-${value("day")}`;
 }
+function aspirantStudyPeriods(start,end,history,today){
+ const cancelled=new Set(history.map(entry=>entry.undoOf).filter(Number.isInteger));
+ const movements=history.filter((entry,index)=>!cancelled.has(index)&&!Number.isInteger(entry.undoOf)&&
+  !Number.isInteger(entry.correctionOf)&&/^\d{4}-\d{2}-\d{2}$/.test(entry.date??"")&&entry.date<=today)
+  .sort((a,b)=>a.date.localeCompare(b.date));
+ const resume=movements.findLast(entry=>entry.from==="Відраховано"&&
+  (entry.actionId==="resume"||/^Поновити (?:на )?навчання$/u.test(entry.action??"")));
+ if(!resume)return [["Період навчання",start,end]];
+ const dismissal=movements.findLast(entry=>entry.to==="Відраховано"&&entry.date<=resume.date&&(!start||entry.date>=start));
+ const next=[["Період після поновлення",resume.date,end]];
+ if(start&&start<resume.date)next.unshift(["Період до відрахування",start,dismissal?.date??""]);
+ return next;
+}
+function formatAspirantPeriod(label,start,end,format){
+ const dates=[start,end].filter(Boolean).map(format).join(" – ");
+ if(label==="Період до відрахування"&&!end)return dates+" – дату відрахування не зазначено";
+ return dates||"Не зазначено";
+}
 function cancelledHistory(record) {
   return new Set((record.statusHistory ?? []).filter(entry => Number.isInteger(entry.undoOf)).map(entry => entry.undoOf));
 }
@@ -1535,9 +1553,13 @@ function openCard(selected) {
     const funding = el("span",display(record,"Джерело фінансування"));
     funding.className = "pill";
     $("profileBadges").replaceChildren(badge,form,funding);
-    const factFields = [["Початок навчання","Початок навчання"],["Завершення навчання","Завершення навчання"],
+    const factFields = [
       ["Спеціальність","Спеціальність"],["Науковий керівник","Науковий керівник"],["Освітня програма","Освітньо-наукова програма"]];
-    $("profileFacts").replaceChildren(...factFields.flatMap(([field,label]) => {
+    const periods = aspirantStudyPeriods(record["Початок навчання"],record["Завершення навчання"],record.statusHistory??[],kyivDay());
+    const periodFacts=periods.map(([label,start,end])=>{
+      const fact=el("div");fact.append(el("dt",label),el("dd",formatAspirantPeriod(label,start,end,formatDate)));return fact;
+    });
+    $("profileFacts").replaceChildren(...periodFacts,...factFields.flatMap(([field,label]) => {
       if (field !== "Науковий керівник") {
         const value = field === "Освітня програма" ? record[field] || "Потребує уточнення" : display(record,field);
         const fact = el("div");
