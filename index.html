@@ -1875,8 +1875,10 @@ function updateSyncControls(message) {
 function updateProfileActions() {
   document.querySelectorAll(".editSupervisor").forEach(button => button.hidden = !canEdit());
   const show = canEdit() && selectedProfile !== null;
-  $("profileStatusTools").hidden = $("changeStatus").hidden = !show;
-  $("takeWork").hidden = !selectedProfile || !workReady || sync.role !== "owner";
+  const showWork = Boolean(selectedProfile && (workReady && sync.role === "owner" || canSubmitWork()));
+  $("profileStatusTools").hidden = !show && !showWork;
+  $("changeStatus").hidden = !show;
+  $("takeWork").hidden = !showWork;
   $("editDiploma").hidden = !show || !canEditDiploma(selectedProfile);
   $("editDiploma").textContent = diplomaActionLabel(selectedProfile);
   $("editCardDetails").hidden = !selectedProfile || !canEditCardDetails();
@@ -1912,7 +1914,7 @@ async function setupSync() {
   try {
     const config = await import("./sync-config.js?v=34");
     if (!config.firebaseConfig) return;
-    const api = sync.api = await import("./sync.js?v=85");
+    const api = sync.api = await import("./sync.js?v=86");
     $("syncTools").hidden = false;
     updateSyncControls("Локальний режим. Увійдіть для синхронізації.");
     $("syncLogin").onclick = async () => {
@@ -2450,8 +2452,10 @@ function renderWork() {
   }));
 }
 
+const canSubmitWork = () => sync.ready && sync.role === "viewer" && sync.api?.canSubmitWork();
+
 function openWork(cardId,person) {
-  if (!cardId || !workReady || sync.role !== "owner") return;
+  if (!cardId || !(workReady && sync.role === "owner" || canSubmitWork())) return;
   const row = workRows.get(cardId);
   const active = row && !row.closed;
   workDraft = {cardId,person,revision:row?.revision ?? null};
@@ -2471,7 +2475,8 @@ function openWork(cardId,person) {
 
 async function saveWork(closed) {
   const draft = workDraft;
-  if (!draft || !workReady || sync.role !== "owner") return;
+  const delegated = !closed && canSubmitWork();
+  if (!draft || !(workReady && sync.role === "owner" || delegated)) return;
   const form = $("workForm");
   const fields = new FormData(form);
   if (fields.get("kind") === "reinstatement"
@@ -2484,8 +2489,10 @@ async function saveWork(closed) {
   const buttons = [...form.querySelectorAll("button")];
   buttons.forEach(button => button.disabled = true);
   try {
-    await sync.api.storeWork({...draft, kind:fields.get("kind"),stage:fields.get("stage"),
-      nextDate:fields.get("nextDate"),note:fields.get("note").trim(),closed});
+    const data = {...draft,kind:fields.get("kind"),stage:fields.get("stage"),
+      nextDate:fields.get("nextDate"),note:fields.get("note").trim(),closed};
+    if (delegated) await sync.api.submitWork(data);
+    else await sync.api.storeWork(data);
     if (workDraft !== draft) return;
     $("workDialog").close();
     if ($("card").open && selectedProfile?.["ID картки"] === draft.cardId) $("card").close();
