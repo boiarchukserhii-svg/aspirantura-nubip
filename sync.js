@@ -1,7 +1,7 @@
 import {initializeApp} from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import {getAuth,GoogleAuthProvider,signInWithPopup,signOut,onAuthStateChanged,setPersistence,browserLocalPersistence}
   from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
-import {getFirestore,collection,doc,onSnapshot,runTransaction}
+import {getFirestore,collection,doc,onSnapshot,runTransaction,setDoc}
   from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import {firebaseConfig} from "./sync-config.js?v=34";
 
@@ -139,4 +139,13 @@ export function storeWork(data) {
     }
     transaction.set(ref,{...data,revision:crypto.randomUUID()});
   });
+}
+
+export const canSubmitWork = () => isGoogleUser(auth.currentUser) && ["aspirantura@nubip.edu.ua", "nadia.minyaylo@nubip.edu.ua"].includes(auth.currentUser.email);
+
+export function submitWork(data) {
+  if (!canSubmitWork() || data.closed !== false) throw Error("Немає доступу до додавання справи.");
+  const {cardId,person,kind,stage,nextDate,note} = data;
+  const ref = doc(database,"workspaces","aspirantura-nubip","workCards",encodeURIComponent(cardId));
+  return setDoc(ref,{cardId,person,kind,stage,nextDate,note,closed:false,revision:crypto.randomUUID()});
 }
