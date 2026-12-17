@@ -1,7 +1,7 @@
 import {initializeApp} from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import {getAuth,GoogleAuthProvider,signInWithPopup,signOut,onAuthStateChanged,setPersistence,browserLocalPersistence}
   from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
-import {getFirestore,collection,doc,onSnapshot,runTransaction,setDoc}
+import {getFirestore,collection,doc,onSnapshot,query,runTransaction,setDoc,where}
   from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import {firebaseConfig} from "./sync-config.js?v=34";
 
@@ -119,18 +119,23 @@ export function errorText(error) {
 }
 
 function workCollection() {
-  if (!isOwner(auth.currentUser)) throw Error("Робочі картки доступні лише власнику.");
   return collection(database,"workspaces","aspirantura-nubip","workCards");
 }
 
 export function watchWork(receive,fail) {
-  return onSnapshot(workCollection(),{includeMetadataChanges:true},snapshot => {
-    if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites || !isOwner(auth.currentUser)) return;
+  const user = auth.currentUser;
+  const ownerAccess = isOwner(user);
+  if (!ownerAccess && !canSubmitWork()) throw Error("Немає доступу до робочих карток.");
+  const work = workCollection();
+  const source = ownerAccess ? work : query(work,where("closed","==",false));
+  return onSnapshot(source,{includeMetadataChanges:true},snapshot => {
+    if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites || auth.currentUser?.uid !== user.uid) return;
     receive(snapshot.docs.map(item => item.data()));
   },fail);
 }
 
 export function storeWork(data) {
+  if (!isOwner(auth.currentUser)) throw Error("Редагувати робочі картки може лише власник.");
   const ref = doc(workCollection(),encodeURIComponent(data.cardId));
   return runTransaction(database,async transaction => {
     const current = (await transaction.get(ref)).data();
